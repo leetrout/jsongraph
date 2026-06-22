@@ -1,0 +1,59 @@
+{
+  "name": "@leetrout/jsongraph",
+  "version": "0.1.0",
+  "description": "Zero-dependency interactive node/edge graph renderer for the browser. Graph any JSON { nodes, edges } on a canvas — pan/zoom/drag, hover-to-highlight, PNG/SVG export.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public"
+  },
+  "files": [
+    "dist",
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc && node scripts/bundle-browser.mjs",
+    "build:browser": "node scripts/bundle-browser.mjs",
+    "clean": "rm -rf dist",
+    "prepublishOnly": "npm run clean && npm run build"
+  },
+  "keywords": [
+    "graph",
+    "diagram",
+    "json",
+    "nodes",
+    "edges",
+    "canvas",
+    "visualization",
+    "erd",
+    "typescript",
+    "zero-dependency"
+  ],
+  "author": "Lee Trout <lee@leetrout.com>",
+  "contributors": [
+    "Royal Bhati (original work: sqltoerdiagram — https://github.com/royalbhati/sqltoerdiagram)"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/leetrout/jsongraph.git"
+  },
+  "homepage": "https://github.com/leetrout/jsongraph#readme",
+  "bugs": {
+    "url": "https://github.com/leetrout/jsongraph/issues"
+  },
+  "devDependencies": {
+    "typescript": "^5.5.4"
+  }
+}
