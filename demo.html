@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>erdiagram.js — demo</title>
+<style>
+  :root { --bg:#0e1116; --panel:#161b22; --border:#2b333f; --text:#e8edf4; --muted:#8a95a3; --accent:#5aa7ff; }
+  [data-theme="light"] { --bg:#f4f6fa; --panel:#fff; --border:#d6dde6; --text:#1c2530; --muted:#8a95a3; --accent:#2f6fd0; }
+  * { box-sizing:border-box; }
+  html, body { height:100%; margin:0; }
+  body { display:flex; flex-direction:column; font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+         background:var(--bg); color:var(--text); }
+  header { display:flex; gap:8px; align-items:center; padding:10px 14px; border-bottom:1px solid var(--border); flex-wrap:wrap; }
+  header h1 { font-size:15px; margin:0 12px 0 0; font-weight:600; }
+  button, select { background:var(--panel); color:var(--text); border:1px solid var(--border); border-radius:7px;
+                   padding:6px 11px; font-size:13px; cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  .spacer { flex:1; }
+  main { flex:1; display:flex; min-height:0; }
+  textarea { width:380px; resize:horizontal; border:none; border-right:1px solid var(--border); background:var(--panel);
+             color:var(--text); font:13px ui-monospace,Menlo,Consolas,monospace; padding:12px; outline:none; }
+  /* the canvas must sit in a positioned container — the engine appends inline editors to it */
+  #stage { position:relative; flex:1; min-width:0; }
+  #erd { width:100%; height:100%; display:block; touch-action:none; }
+  /* inline-edit boxes the engine creates while double-click editing */
+  .inline-edit { position:absolute; z-index:5; border:1px solid var(--accent); border-radius:4px;
+                 background:var(--bg); color:var(--text); padding:0 4px; font-family:inherit; }
+</style>
+</head>
+<body>
+<header>
+  <h1>erdiagram.js</h1>
+  <button id="arrange">Arrange ▾ (LR)</button>
+  <button id="fit">Fit</button>
+  <button id="theme">Theme: dark</button>
+  <button id="editable">Editable: on</button>
+  <span class="spacer"></span>
+  <button id="png">Export PNG</button>
+  <button id="svg">Export SVG</button>
+</header>
+<main>
+  <textarea id="sql" spellcheck="false"></textarea>
+  <div id="stage"><canvas id="erd"></canvas></div>
+</main>
+
+<script src="erdiagram.js"></script>
+<script>
+  const SAMPLE = `-- Edit this SQL — the diagram re-renders as you type.
+CREATE TABLE users (
+  id            INT PRIMARY KEY,
+  email         VARCHAR(255) NOT NULL UNIQUE,
+  display_name  TEXT,
+  created_at    TIMESTAMP
+);
+
+CREATE TABLE posts (
+  id         INT PRIMARY KEY,
+  user_id    INT NOT NULL REFERENCES users(id),
+  title      VARCHAR(200) NOT NULL,
+  body       TEXT,
+  published  BOOLEAN
+);
+
+CREATE TABLE comments (
+  id       INT PRIMARY KEY,
+  post_id  INT NOT NULL,
+  user_id  INT NOT NULL,
+  body     TEXT,
+  CONSTRAINT fk_post FOREIGN KEY (post_id) REFERENCES posts(id),
+  CONSTRAINT fk_user FOREIGN KEY (user_id) REFERENCES users(id)
+);
+
+CREATE TABLE tags ( id INT PRIMARY KEY, name VARCHAR(50) UNIQUE );
+
+CREATE TABLE post_tags (
+  post_id INT REFERENCES posts(id),
+  tag_id  INT REFERENCES tags(id),
+  PRIMARY KEY (post_id, tag_id)
+);`;
+
+  const sqlEl   = document.getElementById('sql');
+  const canvas  = document.getElementById('erd');
+  let theme = 'dark';
+  let dir = 'LR';
+  let diagram = null;
+
+  function build() {
+    const res = ERDiagram.createERDiagram(canvas, sqlEl.value, {
+      theme, dir,
+      // edits made on the canvas (double-click a name/type) report back here;
+      // a real app would splice them into the SQL. We just log them.
+      onEdit: (e) => console.log('edit', e),
+      onAddColumn: (key) => console.log('add column to', key),
+    });
+    diagram = res.diagram;
+  }
+
+  // (re)build whenever the SQL changes, keeping the camera where it is
+  function rebuild() {
+    const model = ERDiagram.parseSchema(sqlEl.value);
+    ERDiagram.layout(model, { dir });
+    diagram.setModel(model);
+    diagram.markDirty();
+  }
+
+  sqlEl.value = SAMPLE;
+  // size the canvas, then build once the layout has real dimensions
+  build();
+  window.addEventListener('resize', () => diagram.resize());
+
+  let t;
+  sqlEl.addEventListener('input', () => { clearTimeout(t); t = setTimeout(rebuild, 200); });
+
+  document.getElementById('arrange').addEventListener('click', (ev) => {
+    dir = dir === 'LR' ? 'TB' : 'LR';
+    ev.target.textContent = `Arrange ▾ (${dir})`;
+    // Re-layout the LIVE model in place, then redraw. (Going through setModel
+    // would preserve the old positions — that's intentional for live edits,
+    // but here we explicitly want a fresh arrangement.)
+    ERDiagram.layout(diagram.model, { dir });
+    diagram.markDirty();
+    diagram.fit();
+  });
+  document.getElementById('fit').addEventListener('click', () => diagram.fit());
+  document.getElementById('editable').addEventListener('click', (ev) => {
+    // toggles inline editing, "+ add column", AND whether new connections can be drawn
+    diagram.editable = !diagram.editable;
+    diagram.markDirty();
+    ev.target.textContent = 'Editable: ' + (diagram.editable ? 'on' : 'off');
+  });
+  document.getElementById('theme').addEventListener('click', (ev) => {
+    theme = theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = theme;
+    diagram.setTheme(theme);
+    ev.target.textContent = 'Theme: ' + theme;
+  });
+  document.getElementById('png').addEventListener('click', () => {
+    const url = diagram.exportPNG(2);
+    if (url) download(url, 'er-diagram.png');
+  });
+  document.getElementById('svg').addEventListener('click', () => {
+    const svg = ERDiagram.exportSVG(diagram.model, theme);
+    if (svg) download('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg), 'er-diagram.svg');
+  });
+  function download(href, name) {
+    const a = document.createElement('a');
+    a.href = href; a.download = name; a.click();
+  }
+</script>
+</body>
+</html>

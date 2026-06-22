@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>erdiagram.js — JSON graph demo</title>
+<style>
+  :root { --bg:#0e1116; --panel:#161b22; --border:#2b333f; --text:#e8edf4; --muted:#8a95a3; --accent:#5aa7ff; }
+  [data-theme="light"] { --bg:#f4f6fa; --panel:#fff; --border:#d6dde6; --text:#1c2530; --muted:#8a95a3; --accent:#2f6fd0; }
+  * { box-sizing:border-box; }
+  html, body { height:100%; margin:0; }
+  body { display:flex; flex-direction:column; font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+         background:var(--bg); color:var(--text); }
+  header { display:flex; gap:8px; align-items:center; padding:10px 14px; border-bottom:1px solid var(--border); flex-wrap:wrap; }
+  header h1 { font-size:15px; margin:0 12px 0 0; font-weight:600; }
+  button { background:var(--panel); color:var(--text); border:1px solid var(--border); border-radius:7px;
+           padding:6px 11px; font-size:13px; cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  .spacer { flex:1; }
+  #err { color:#e06c6c; font-size:12px; }
+  main { flex:1; display:flex; min-height:0; }
+  textarea { width:420px; resize:horizontal; border:none; border-right:1px solid var(--border); background:var(--panel);
+             color:var(--text); font:12.5px ui-monospace,Menlo,Consolas,monospace; padding:12px; outline:none; }
+  #stage { position:relative; flex:1; min-width:0; }   /* positioned: engine appends inline editors here */
+  #erd { width:100%; height:100%; display:block; touch-action:none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>erdiagram.js · JSON</h1>
+  <button id="arrange">Arrange ▾ (LR)</button>
+  <button id="fit">Fit</button>
+  <button id="theme">Theme: dark</button>
+  <button id="editable">Editable: off</button>
+  <span id="err"></span>
+  <span class="spacer"></span>
+  <button id="svg">Export SVG</button>
+</header>
+<main>
+  <textarea id="json" spellcheck="false"></textarea>
+  <div id="stage"><canvas id="erd"></canvas></div>
+</main>
+
+<script src="erdiagram.js"></script>
+<script>
+  const SAMPLE = {
+    nodes: [
+      { id: "api",   label: "API Gateway",  lang: "Go",   replicas: 3, public: true },
+      { id: "auth",  label: "Auth Service", lang: "Rust", replicas: 2 },
+      { id: "users", label: "Users DB",     engine: "PostgreSQL", size_gb: 120, region: "us-east-1" },
+      { id: "cache", label: "Cache",        engine: "Redis", ttl_s: 300 },
+      { id: "audit", label: "Audit Log (unconnected)", note: "no edges" }
+    ],
+    edges: [
+      { source: "api",  target: "auth",  label: "gRPC" },
+      { source: "api",  target: "cache" },
+      { source: "auth", target: "users", targetField: "engine" }  // anchor edge to a specific field row
+    ]
+  };
+
+  // Options passed to graphJSON. Tweak `id`, `label`, `source`, `target`,
+  // `fields`, `sourceField`, `targetField` to match your own JSON.
+  const GRAPH_OPTS = { id: "id", label: "label", source: "source", target: "target" };
+
+  const jsonEl = document.getElementById("json");
+  const canvas = document.getElementById("erd");
+  const errEl  = document.getElementById("err");
+  let theme = "dark", dir = "LR", diagram = null;
+
+  jsonEl.value = JSON.stringify(SAMPLE, null, 2);
+
+  function parseInput() {
+    try { errEl.textContent = ""; return JSON.parse(jsonEl.value); }
+    catch (e) { errEl.textContent = "Invalid JSON: " + e.message; return null; }
+  }
+
+  function build() {
+    const data = parseInput(); if (!data) return;
+    const res = ERDiagram.createERDiagram(canvas, data, { theme, dir, graph: GRAPH_OPTS });
+    diagram = res.diagram;
+    if (res.model.errors.length) errEl.textContent = res.model.errors.join("; ");
+  }
+  function rebuild() {
+    const data = parseInput(); if (!data || !diagram) return;
+    const model = ERDiagram.graphJSON(data, GRAPH_OPTS);
+    ERDiagram.layout(model, { dir });
+    diagram.setModel(model);
+    diagram.markDirty();
+    if (model.errors.length) errEl.textContent = model.errors.join("; ");
+  }
+
+  build();
+  window.addEventListener("resize", () => diagram && diagram.resize());
+  let t; jsonEl.addEventListener("input", () => { clearTimeout(t); t = setTimeout(rebuild, 250); });
+
+  document.getElementById("arrange").addEventListener("click", (ev) => {
+    dir = dir === "LR" ? "TB" : "LR";
+    ev.target.textContent = `Arrange ▾ (${dir})`;
+    // Re-layout the LIVE model in place, then redraw. (setModel would preserve
+    // existing positions by design, which would ignore the new direction.)
+    ERDiagram.layout(diagram.model, { dir });
+    diagram.markDirty();
+    diagram.fit();
+  });
+  document.getElementById("fit").addEventListener("click", () => diagram.fit());
+  document.getElementById("editable").addEventListener("click", (ev) => {
+    // JSON graphs default to read-only; flip this to allow drawing new connections
+    diagram.editable = !diagram.editable;
+    diagram.markDirty();
+    ev.target.textContent = "Editable: " + (diagram.editable ? "on" : "off");
+  });
+  document.getElementById("theme").addEventListener("click", (ev) => {
+    theme = theme === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = theme;
+    diagram.setTheme(theme);
+    ev.target.textContent = "Theme: " + theme;
+  });
+  document.getElementById("svg").addEventListener("click", () => {
+    const svg = ERDiagram.exportSVG(diagram.model, theme);
+    if (!svg) return;
+    const a = document.createElement("a");
+    a.href = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+    a.download = "graph.svg"; a.click();
+  });
+</script>
+</body>
+</html>
